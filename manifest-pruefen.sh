@@ -40,7 +40,8 @@ WAS GEPRUEFT WIRD, je Domain (<domain>/sysupgrade/<zweig>.manifest)
   WARNUNG   eine im Manifest genannte Datei fehlt
   WARNUNG   im sysupgrade-Verzeichnis liegt eine Datei, die kein Manifest nennt
   Jede Datei wird einmal gehasht, auch wenn mehrere Modellzeilen (Aliase)
-  auf sie zeigen.
+  auf sie zeigen, und auch ueber Domains hinweg, wenn deren Ordner per Symlink
+  auf dieselbe Datei zeigen (Baum aus manifeste-zusammenfuehren.sh -D).
 
 SYMLINKS (-L, -U)
   Gluon legt Images fuer Geraete-Aliase als Symlinks an. Beim Kopieren vom
@@ -102,6 +103,26 @@ BASE="${1%/}"; shift
 [ -d "$BASE" ] || falsch "$BASE ist kein Verzeichnis."
 [ -n "$BRANCH" ] || BRANCH="${BASE##*/}"
 if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
+
+# sha256 je physischer Datei nur einmal, ueber alle Domains hinweg. In einem
+# Baum aus manifeste-zusammenfuehren.sh (Multidomain, -D) zeigen alle Domain-
+# Ordner per Symlink auf dieselben Images; ohne diesen Speicher wurde jedes
+# Image bis zu 96-mal gehasht (29.11.2026: rund 300 statt 50 GB, auf einem
+# Kern viele Stunden). Schluessel ist der aufgeloeste Pfad.
+declare -A HASH_VON
+echter_pfad() {
+	realpath -- "$1" 2>/dev/null || readlink -f -- "$1" 2>/dev/null || printf '%s\n' "$1"
+}
+# Ergebnis in SHA_ERGEBNIS, nicht per $(...): eine Subshell vergaesse den
+# Speicher sofort wieder.
+sha_von() {
+	local echt
+	echt="$(echter_pfad "$1")"
+	if [ -z "${HASH_VON[$echt]+x}" ]; then
+		HASH_VON[$echt]="$($SHA "$1" | cut -d' ' -f1)"
+	fi
+	SHA_ERGEBNIS="${HASH_VON[$echt]}"
+}
 
 if [ $# -gt 0 ]; then
 	DOMAINS="$*"
@@ -231,7 +252,7 @@ for d in $DOMAINS; do
 			fehler=$((fehler + 1)); continue
 		fi
 		if [ "$GROB" != 1 ]; then
-			ist="$($SHA "$dir/$f" | cut -d' ' -f1)"
+			sha_von "$dir/$f"; ist="$SHA_ERGEBNIS"
 			if [ "$ist" != "$hash" ]; then
 				ausgabe="$ausgabe
    FEHLER: $f hat sha256 $ist, Manifest sagt $hash"
@@ -259,7 +280,7 @@ for d in $DOMAINS; do
 			kandidat="$(awk -v g="$g" '$2 == g { print $1 }' "$TMP/soll.groessen")"
 			if [ -n "$kandidat" ]; then
 				if [ "$GROB" = 1 ]; then n_kopie=$((n_kopie + 1)); continue; fi
-				h="$($SHA "$dir/$f" | cut -d' ' -f1)"
+				sha_von "$dir/$f"; h="$SHA_ERGEBNIS"
 				if awk -v h="$h" '$2 == h { found = 1 } END { exit !found }' "$TMP/soll"; then
 					n_kopie=$((n_kopie + 1)); continue
 				fi

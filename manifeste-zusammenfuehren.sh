@@ -109,6 +109,13 @@ MULTIDOMAIN-BASIS (-D)
         -z stable.2023.2.6-26101600sta -z sackgasse.2021.1.2-24112319 \
         -o stable.<version>-erx-sackgasse
 
+ZUSATZ OHNE KEY-ORDNER
+  Hat ein Zusatz zu einem Key-Ordner nur den normalen Domain-Ordner (z. B. ein
+  Zwischenbau, den es nur ohne SSH-Schluessel gibt), kommen dessen
+  sysupgrade-Images auch in den Key-Ordner. Ein Upgrade behaelt die Schluessel
+  des Knotens; mit "sysupgrade -n" sind sie weg. factory/ und other/ kommen
+  deshalb nicht mit. Das Skript nennt am Ende, wie viele Key-Ordner das sind.
+
 GRENZEN
   - Ob die Basis-Firmware den Sprung von einem alten Stand aushaelt (Migration
     der Konfiguration), prueft das Skript nicht; das Manifest macht ihn nur
@@ -619,7 +626,8 @@ printf '%s\n' "${OHNE_4FELD[@]}" | sort -u > "$TMP/ohne4"
 [ "$KEIN_ALIAS" = 0 ] || : > "$TMP/alias"
 : > "$TMP/unbedient"; : > "$TMP/bedient"
 FEHLER=0
-SUMME_B=0; SUMME_DOM=0; SUMME_Z=(); for i in "${!ZUSAETZE[@]}"; do SUMME_Z[i]=0; done
+SUMME_B=0; SUMME_DOM=0; SUMME_Z=(); OHNEKEY_N=()
+for i in "${!ZUSAETZE[@]}"; do SUMME_Z[i]=0; OHNEKEY_N[i]=0; done
 
 # verlinken <quelle> <zielordner>: relativer Symlink im Zielordner
 verlinken() {
@@ -709,13 +717,25 @@ while IFS= read -r dom; do
 		case "$dom" in *.key) B="$KBASIS" ;; *) B="$BASIS" ;; esac
 	fi
 	# ZD[i]: Ordner dieser Domain im Zusatz i (Key-Namen wie oben gleichgesetzt)
-	ZD=()
+	# OHNEKEY[i]=1: Key-Ordner, zu dem Zusatz i nur den normalen Ordner hat;
+	# dann nur dessen sysupgrade (siehe ZUSATZ OHNE KEY-ORDNER)
+	ZD=(); OHNEKEY=()
 	for i in "${!ZUSAETZE[@]}"; do
 		Z="${ZUSAETZE[i]}/$dom"
 		if [ ! -d "$Z" ]; then
 			case "$dom" in
 				*.key) [ -d "${ZUSAETZE[i]}/${dom%.key}-key" ] && Z="${ZUSAETZE[i]}/${dom%.key}-key" ;;
 				*-key) [ -d "${ZUSAETZE[i]}/${dom%-key}.key" ] && Z="${ZUSAETZE[i]}/${dom%-key}.key" ;;
+			esac
+		fi
+		OHNEKEY[i]=0
+		if [ ! -d "$Z" ]; then
+			case "$dom" in
+				*.key|*-key)
+					nk="${dom%.key}"; nk="${nk%-key}"
+					if [ -d "${ZUSAETZE[i]}/$nk/sysupgrade" ]; then
+						Z="${ZUSAETZE[i]}/$nk"; OHNEKEY[i]=1; OHNEKEY_N[i]=$((OHNEKEY_N[i] + 1))
+					fi ;;
 			esac
 		fi
 		ZD[i]="$Z"
@@ -858,7 +878,11 @@ while IFS= read -r dom; do
 
 	# Unterordner: Vereinigung
 	{ [ -d "$B" ] && ( cd "$B" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' )
-	  for Z in "${ZD[@]}"; do [ -d "$Z" ] && ( cd "$Z" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' ); done; } | sort -u > "$TMP/teile"
+	  for i in "${!ZUSAETZE[@]}"; do
+		Z="${ZD[i]}"; [ -d "$Z" ] || continue
+		if [ "${OHNEKEY[i]}" = 1 ]; then echo sysupgrade
+		else ( cd "$Z" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' ); fi
+	  done; } | sort -u > "$TMP/teile"
 	while IFS= read -r t; do
 		case "$t" in
 			sysupgrade|factory|other)
@@ -871,6 +895,7 @@ while IFS= read -r dom; do
 				for i in "${!ZUSAETZE[@]}"; do
 					Z="${ZD[i]}"
 					[ -d "$Z/$t" ] || continue
+					[ "${OHNEKEY[i]}" = 0 ] || [ "$t" = sysupgrade ] || continue
 					if [ "$t" = sysupgrade ]; then
 						awk '{ print $5 }' "$TMP/z.zeilen.$i" | sort -u | while IFS= read -r f; do
 							[ -e "$O/$t/$f" ] && { echo "  $t/$f gibt es schon" >&2; continue; }
@@ -891,8 +916,9 @@ while IFS= read -r dom; do
 			*)
 				if [ -e "$B/$t" ]; then verlinken "$B/$t" "$O"
 				else
-					for Z in "${ZD[@]}"; do
-						[ -e "$Z/$t" ] && { verlinken "$Z/$t" "$O"; break; }
+					for i in "${!ZUSAETZE[@]}"; do
+						Z="${ZD[i]}"
+						[ "${OHNEKEY[i]}" = 0 ] && [ -e "$Z/$t" ] && { verlinken "$Z/$t" "$O"; break; }
 					done
 				fi
 				;;
@@ -950,6 +976,11 @@ else
 	zs=""; for i in "${!ZUSAETZE[@]}"; do zs="$zs, aus Zusatz $((i + 1)) (${ZUSAETZE[i]##*/}): ${SUMME_Z[i]}"; done
 	echo "Domains: $SUMME_DOM, Modelle aus der Basis: $SUMME_B$zs" >&2
 fi
+
+for i in "${!ZUSAETZE[@]}"; do
+	[ "${OHNEKEY_N[i]}" = 0 ] \
+		|| echo "Zusatz $((i + 1)) (${ZUSAETZE[i]##*/}) hat fuer ${OHNEKEY_N[i]} Key-Ordner keine Key-Variante: dort stehen seine normalen sysupgrade-Images (ohne SSH-Schluessel)." >&2
+done
 
 if [ -n "$GLUON" ]; then
 	# Geraete aus targets/: Hauptname plus aliases/manifest_aliases, dazu

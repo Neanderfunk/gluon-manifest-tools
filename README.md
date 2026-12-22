@@ -97,6 +97,11 @@ Key-Variante. Zusätze bleiben je Domain abgelegt; Domain-Ordner, die nur ein
 Zusatz hat (alte Pfade), bekommen ebenfalls die Basis. Ohne `-z` ist das nur
 die Verteilung auf die Domain-Pfade.
 
+Hat ein Zusatz zu einem Key-Ordner nur den normalen Domain-Ordner, kommen
+dessen `sysupgrade`-Images auch in den Key-Ordner (nicht `factory`/`other`).
+Sie enthalten keine SSH-Schlüssel: ein Upgrade behält die des Knotens, nach
+`sysupgrade -n` sind sie weg. Das Skript nennt die Anzahl am Ende.
+
 ```sh
 manifeste-zusammenfuehren.sh -n -D auto \
     -b /var/www/firmware/images-<lauf>/multidomain/ffnef-multi \

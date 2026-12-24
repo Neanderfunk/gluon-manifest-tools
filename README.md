@@ -86,6 +86,15 @@ manifest-pruefen.sh /var/www/firmware/stable-neu
 Erst mit `-n` (Probelauf), dann unterschreiben, dann den Symlink des Zweigs
 umstellen.
 
+## Sofort ausrollen: `-d`
+
+Gluons Autoupdater läuft einmal am Tag und dazu stündlich mit `--fallback`.
+Der stündliche Lauf greift erst, wenn `DATE` im Manifest älter als
+`PRIORITY` + 1 Tage ist. `-d 24` datiert die neuen Manifeste um 24 Stunden
+zurück: Bei `PRIORITY=0` laden die Knoten dann binnen etwa einer Stunde nach
+der letzten nötigen Unterschrift. `DATE` ist mit unterschrieben und muss
+deshalb schon beim Zusammenführen stimmen.
+
 ## Multidomain-Firmware
 
 Eine Multidomain-Firmware hat ein Image für alle Domains und legt es flach

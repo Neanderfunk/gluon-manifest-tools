@@ -29,7 +29,8 @@ WAS DAS SKRIPT TUT
                  (Vergleich ueber den Modellnamen, also auch ueber die
                  Alias-Zeilen, die Gluon ins Manifest schreibt).
                  Dazu ein neues <branch>.manifest:
-                   - Kopf BRANCH=<branch>, DATE=jetzt, PRIORITY aus der Basis
+                   - Kopf BRANCH=<branch>, DATE=jetzt (oder frueher, siehe
+                     -d), PRIORITY aus der Basis
                    - alle 5-Feld-Zeilen der Basis und der ergaenzten Zusatz-
                      Modelle: <modell> <version> <sha256> <groesse> <datei>
                    - fuer Modellnamen, die es schon in der 4-Feld-Zeit gab
@@ -154,6 +155,13 @@ AUFRUF
   -A         keine Alias-Zeilen ergaenzen. Nur noch noetig, wenn die Basis
              selbst schon eine Ausgabe dieses Skripts ist, siehe MEHRERE
              ZUSAETZE.
+  -d stunden DATE der neuen Manifeste um so viele Stunden zurueckdatieren
+             (ganze Zahl, Vorgabe 0). Gluons Autoupdater laeuft einmal am Tag
+             und dazu stuendlich mit --fallback; der stuendliche Lauf greift
+             erst, wenn DATE aelter als PRIORITY + 1 Tage ist. Mit -d 24 (bei
+             PRIORITY=0) laden die Knoten also binnen etwa einer Stunde, nachdem
+             genug Unterschriften da sind, statt erst beim naechsten Tageslauf.
+             DATE ist mit unterschrieben: nachtraeglich aendern geht nicht.
   -n         Probelauf: nur zaehlen und pruefen, nichts anlegen
   -h, --help diese Hilfe
 
@@ -566,8 +574,8 @@ for arg in "$@"; do
 done
 
 BASIS=""; ZUSAETZE=(); AUS=""; BRANCH="stable"; MB=""; MZ=""; GLUON=""; PROBE=0
-ALIASE=""; X86="alt"; KEIN_ALIAS=0; DLISTE=""; KBASIS=""
-while getopts "b:z:o:B:m:M:a:Ag:x:D:k:n" opt; do
+ALIASE=""; X86="alt"; KEIN_ALIAS=0; DLISTE=""; KBASIS=""; ZURUECK=0
+while getopts "b:z:o:B:m:M:a:Ag:x:D:k:d:n" opt; do
 	case "$opt" in
 		b) BASIS="$OPTARG" ;;
 		z) ZUSAETZE+=("$OPTARG") ;;
@@ -581,6 +589,7 @@ while getopts "b:z:o:B:m:M:a:Ag:x:D:k:n" opt; do
 		x) X86="$OPTARG" ;;
 		D) DLISTE="$OPTARG" ;;
 		k) KBASIS="$OPTARG" ;;
+		d) ZURUECK="$OPTARG" ;;
 		n) PROBE=1 ;;
 		*) falsch "Unbekannte Option." ;;
 	esac
@@ -607,6 +616,7 @@ for z in "${ZUSAETZE[@]}"; do [ -d "$z" ] || falsch "$z ist kein Verzeichnis."; 
 [ -e "$AUS" ] && falsch "$AUS existiert schon; bitte einen neuen Namen nehmen."
 [ -n "$MB" ] || MB="$BRANCH.manifest"
 case "$X86" in alt|alle|aus) ;; *) falsch "-x kennt nur alt, alle oder aus." ;; esac
+[[ "$ZURUECK" =~ ^(0|[1-9][0-9]{0,3})$ ]] || falsch "-d braucht eine ganze Zahl Stunden (0 bis 9999)."
 [ -z "$ALIASE" ] || [ -r "$ALIASE" ] || falsch "$ALIASE nicht lesbar."
 [ -z "$GLUON" ] || [ -d "$GLUON/targets" ] || falsch "$GLUON hat kein targets/."
 realpath -s --relative-to=/ / >/dev/null 2>&1 || falsch "GNU realpath fehlt."
@@ -930,7 +940,7 @@ while IFS= read -r dom; do
 	prio="$( [ -f "$MBF" ] && kopf_wert "$MBF" PRIORITY )"
 	{
 		echo "BRANCH=$BRANCH"
-		echo "DATE=$(date '+%Y-%m-%d %H:%M:%S%:z')"
+		echo "DATE=$(date -d "@$(( $(date +%s) - ZURUECK * 3600 ))" '+%Y-%m-%d %H:%M:%S%:z')"
 		echo "PRIORITY=${prio:-0}"
 		echo
 		awk -v shafile="$TMP/sha512" -v altf="$TMP/alt" -v ohne="$TMP/ohne4" \
